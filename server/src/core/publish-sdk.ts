@@ -5,7 +5,7 @@ import {
   EditValue,
   EditorSession,
   ObjectStore,
-  SourceEditor,
+  SourceWriter,
   SourceFieldRef,
   SourceMap,
   SourceUpload
@@ -22,7 +22,7 @@ export interface PublishSdkConfig {
    * reads again after it wrote
    */
   source: () => ContentSource;
-  editor: SourceEditor;
+  editor: SourceWriter;
   /** The caller's session with the source: a login, or a source user's static token ({ accessToken }) */
   session: EditorSession;
   store: ObjectStore;

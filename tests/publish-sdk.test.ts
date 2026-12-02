@@ -10,7 +10,7 @@ import {
   ContentType,
   EditValue,
   MediaRenderer,
-  SourceEditor,
+  SourceWriter,
   SourceMap,
   SourceMedia
 } from "../server/src/index.js";
@@ -65,7 +65,7 @@ function cms() {
   };
 
   const row = (collection: string, id: string) => records[collection]?.find((r) => r.id === id);
-  const editor: Required<Pick<SourceEditor, "read" | "write" | "create" | "upload">> & SourceEditor = {
+  const editor: Required<Pick<SourceWriter, "read" | "write" | "create" | "upload">> & SourceWriter = {
     login: async () => ({ accessToken: "t" }),
     read: async (ref) => (row(ref.collection, ref.id)?.[ref.field] ?? null) as EditValue,
     write: async (edit) => {

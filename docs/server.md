@@ -326,7 +326,7 @@ Writes content through the adapter's editor and publishes it, with the same shap
 ```ts
 const cds = createPublishSdk({
   source: () => new DirectusSource({ ...config, scope: { value: projectId, paths } }), // a fresh source per read
-  editor: new DirectusEditor({ url }),
+  editor: new DirectusWriter({ url }),
   session: { accessToken: process.env.DIRECTUS_TOKEN! }, // a source user's static token, or a login
   store: new FilesystemStore(".cds/published"),
   targets, renderer: createRenderer({ cacheDir: ".cds/render-cache" }),
@@ -351,12 +351,12 @@ await cds.publish("production");
 
 `FilesystemStore(dir)` writes the store layout into a folder. `S3Store` from `@usecds/s3` writes the same layout into an S3 bucket under a prefix: `new S3Store({ bucket, prefix, endpoint?, region?, credentials?, forcePathStyle? })`, or `S3Store.fromUrl("s3://bucket/prefix")` with the connection from the AWS environment (`AWS_ENDPOINT_URL` for a self-hosted server). Objects, media and releases get `Cache-Control: public, max-age=31536000, immutable`, channel manifests `no-cache`. Objects and media that are already there aren't uploaded again. Node only ([deployment.md](deployment.md#s3-a-bucket-per-tenant-a-read-key-per-device-group)).
 
-### Editing: `SourceEditor` (optional)
+### Editing: `SourceWriter` (optional)
 
 The write side of a source adapter. Edits go to the source system, never into a release: releases stay immutable, CDS stores no edits, and the next publish includes them. An adapter without it simply offers no editing.
 
 ```ts
-interface SourceEditor {
+interface SourceWriter {
   login(credentials: { email: string; password: string }): Promise<EditorSession>; // the editor's own account
   refresh?(session: EditorSession): Promise<EditorSession>;
   logout?(session: EditorSession): Promise<void>;
@@ -381,11 +381,13 @@ Structure changes have their own optional interface, `StructureEditor`, in CDS t
 interface StructureEditor {
   blockTypes(): string[];
   createPage({ title, slug, status? }, session): Promise<{ page: string }>;
-  addBlock({ page, type, after?, texts? }, session): Promise<{ block: string }>; // after: block id, null = top, undefined = end
-  reorderBlocks({ page, blocks }, session): Promise<void>;                       // the release's blocks, in the new order
+  addBlock({ page, type, after?, texts?, parent?, slot? }, session): Promise<{ block: string }>; // after: block id, null = top, undefined = end
+  reorderBlocks({ page, blocks, parent?, slot? }, session): Promise<void>;                       // the release's blocks, in the new order
   addMenuEntry({ parent, label, page? | url?, canonical? }, session): Promise<{ entry: string }>; // parent: a menu or an entry
 }
 ```
+
+With `parent` and `slot`, `addBlock` and `reorderBlocks` work on a slot of a block on the page ([slots](schemas.md#site-structure-_routes-_pages-_blocks)) instead of the page's own blocks. The source writer is still the adapter's editor in a few names (`editor`), and `SourceEditor`/`DirectusEditor` remain as deprecated aliases of `SourceWriter`/`DirectusWriter`.
 
 How pages, blocks and menus are stored is site-specific, so a `StructureEditor` is written next to the site's mapping (its inverse), on top of the adapter's editor. Structure changes can't be shown through an overlay; a preview publishes a new release after them.
 
@@ -395,7 +397,7 @@ Adding, reordering and removing the items of any collection that has a [content 
 
 ```ts
 const items = createItemEditor({
-  editor,                                  // the adapter's SourceEditor (write, create, delete)
+  editor,                                  // the adapter's SourceWriter (write, create, delete)
   snapshot: async () => ({ collections, map, locale }), // the release a preview shows (with its edits) and its source map
   createDefaults: async (collection, session, sourceCollection) => ({ projects: [{ projects_id: project }] }) // optional
 });
@@ -414,7 +416,7 @@ await items.remove({ collection: "features", id: "f2" }, session); // { result: 
 - **New items** are validated against the type (required fields, known fields), get `status: "published"` and the sort value of their place.
 - Writes are based on the snapshot's values, like any edit: a source that changed meanwhile answers with a conflict (`ItemEditError`, 409). Errors carry a `statusCode` (400, 404, 409, 501).
 
-Writes run with the editor's session, so the source system applies its own permissions; CDS holds no write credentials. Implemented by `DirectusEditor` in `@usecds/directus` ([directus.md](directus.md#editing-directuseditor)).
+Writes run with the editor's session, so the source system applies its own permissions; CDS holds no write credentials. Implemented by `DirectusWriter` in `@usecds/directus` ([directus.md](directus.md#editing-directuseditor)).
 
 ### Release retention
 

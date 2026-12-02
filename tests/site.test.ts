@@ -131,6 +131,47 @@ describe("Routes, pages and blocks (G7)", () => {
     expect(issues).toContain("too-short _pages/p_home en description");
   });
 
+  it("resolves a block's slots: its own blocks and shared items, in order", async () => {
+    const s = site();
+    s._blocks[0].slots = { media: [{ block: "b_image" }, { collection: "features", id: "f1" }], actions: [] };
+    s._blocks.push({ id: "b_image", key: "image", type: "image", media: ["hero.png"], translations: { en: { alt: "A hero" }, de: { alt: "Ein Held" } } });
+    s._menu = [
+      { id: "m_main", key: "main", children: ["m_image"], translations: {} },
+      { id: "m_image", key: "image", link: { route: "r_home", block: "b_image" }, translations: { en: { label: "Image" } } }
+    ];
+    const { artifacts } = await publish(s);
+    // A block in a slot is used
+    expect(artifacts.content.issues.map((i) => `${i.issue} ${i.id}`)).not.toContain("unused-block b_image");
+
+    const client = new CDSClient({ storage: new MemoryStorage(), downloader: downloaderFor(storeDir) });
+    expect((await client.sync("production")).success).toBe(true);
+    const hero = (await client.resolveRoute("/de/"))!.page!.blocks[0];
+    const [image, feature] = hero.slots.media;
+    expect(image).toMatchObject({ block: { id: "b_image", type: "image", texts: { alt: "Ein Held" }, media: ["hero.png"], slots: {} } });
+    expect(feature).toMatchObject({ collection: "features", item: { id: "f1" } });
+    expect(hero.slots.actions).toEqual([]);
+    // Blocks without slots resolve with none
+    expect((await client.resolveRoute("/de/"))!.page!.blocks[1].slots).toEqual({});
+  });
+
+  it("rejects slots with unknown entries, blocks placed twice and blocks inside themselves", async () => {
+    const broken = (change: (s: Record<string, CollectionItem[]>) => void) => {
+      const s = site();
+      s._blocks.push({ id: "b_image", key: "image", type: "image", translations: { en: {} } });
+      s._blocks[0].slots = { media: [{ block: "b_image" }] };
+      change(s);
+      return publish(s);
+    };
+    await expect(broken((s) => { s._blocks[0].slots = { media: [{ block: "b_nope" }] }; })).rejects.toThrow(/slot media has unknown block "b_nope"/);
+    await expect(broken((s) => { s._blocks[0].slots = { media: [{ collection: "features", id: "f9" }] }; })).rejects.toThrow(/slot media has unknown item features\/f9/);
+    await expect(broken((s) => { s._pages[1].blocks = ["b_hero", "b_image"]; })).rejects.toThrow(/block b_image in slot media is also in page p_about/);
+    await expect(broken((s) => { s._blocks[1].slots = { more: [{ block: "b_image" }] }; })).rejects.toThrow(/block b_image in slot more is also in slot media of block b_hero/);
+    await expect(broken((s) => { s._blocks[2].slots = { inner: [{ block: "b_loop" }] }; s._blocks.push({ id: "b_loop", key: "loop", type: "text", translations: { en: {} }, slots: { back: [{ block: "b_image" }] } }); }))
+      .rejects.toThrow(/contains itself|is also in/);
+    await expect(broken((s) => { s._blocks[0].slots = { media: [{ block: "b_image", collection: "features", id: "f1" }] as any }; })).rejects.toThrow(/Invalid _blocks item \(b_hero\)/);
+    expect(existsSync(path.join(storeDir, "objects"))).toBe(false);
+  });
+
   it("works without any site collections", async () => {
     const { artifacts } = await publish({ features });
     expect(artifacts.content.issues.filter((i) => /page|block|route/.test(i.issue))).toEqual([]);

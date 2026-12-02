@@ -22,7 +22,11 @@ export interface BlockItem extends CollectionItem {
   source?: { collection: string };
   links?: string[];
   settings?: Record<string, unknown>;
+  slots?: Record<string, SlotEntry[]>;
 }
+
+/** An entry of a block's slot: a block of its own, or an item of any collection */
+export type SlotEntry = { block: string } | Reference;
 
 const byId = <T extends CollectionItem>(items: CollectionItem[] | undefined) =>
   new Map((items ?? []).map((i) => [i.id, i as T]));
@@ -31,7 +35,8 @@ const byId = <T extends CollectionItem>(items: CollectionItem[] | undefined) =>
  * Checks _routes, _pages and _blocks (each only if present). Throws on the first problem:
  * schema errors, a route without page or redirect (or both), unknown pages, routes, blocks,
  * collections or items, redirect cycles, a route without any path, the same path twice in a locale,
- * and blocks with both items and source.
+ * blocks with both items and source, and slots naming unknown blocks or items, a block placed twice
+ * (on a page or in a slot) or a block inside itself.
  */
 export function validateSite(collections: Record<string, CollectionItem[]>): void {
   const routes = byId<RouteItem>(collections[ROUTES_COLLECTION]);
@@ -92,6 +97,43 @@ export function validateSite(collections: Record<string, CollectionItem[]>): voi
       }
     }
   }
+
+  // A block in a slot belongs to that slot: it is placed nowhere else, on no page and in no other slot
+  const placed = new Map<string, string>(); // block id -> where it is
+  for (const page of pages.values()) for (const blockId of page.blocks ?? []) {
+    if (!placed.has(blockId)) placed.set(blockId, `page ${page.id}`);
+  }
+  for (const block of blocks.values()) {
+    for (const [slot, entries] of Object.entries(block.slots ?? {})) {
+      for (const entry of entries) {
+        if ("block" in entry) {
+          if (!blocks.has(entry.block)) throw new Error(`Invalid _blocks item (${block.id}): slot ${slot} has unknown block "${entry.block}"`);
+          const where = placed.get(entry.block);
+          if (where) throw new Error(`Invalid _blocks item (${block.id}): block ${entry.block} in slot ${slot} is also in ${where}`);
+          placed.set(entry.block, `slot ${slot} of block ${block.id}`);
+        } else if (!collections[entry.collection]?.some((i) => i.id === entry.id)) {
+          throw new Error(`Invalid _blocks item (${block.id}): slot ${slot} has unknown item ${entry.collection}/${entry.id}`);
+        }
+      }
+    }
+  }
+  // Placed once each, a block inside itself is the only cycle left
+  for (const block of blocks.values()) {
+    const seen = new Set<string>([block.id]);
+    const queue = [block.id];
+    while (queue.length) {
+      for (const id of childBlocks(blocks.get(queue.shift()!))) {
+        if (seen.has(id)) throw new Error(`Invalid _blocks item (${block.id}): contains itself through block ${id}`);
+        seen.add(id);
+        queue.push(id);
+      }
+    }
+  }
+}
+
+/** The blocks in a block's slots, in order */
+export function childBlocks(block: BlockItem | undefined): string[] {
+  return Object.values(block?.slots ?? {}).flatMap((entries) => entries.flatMap((e) => ("block" in e ? [e.block] : [])));
 }
 
 /**
@@ -100,7 +142,11 @@ export function validateSite(collections: Record<string, CollectionItem[]>): voi
 export function siteRecommendations(collections: Record<string, CollectionItem[]>): { collection: string; id: string; issue: string; message: string }[] {
   const issues: { collection: string; id: string; issue: string; message: string }[] = [];
   const routedPages = new Set((collections[ROUTES_COLLECTION] ?? []).map((r) => (r as RouteItem).page).filter(Boolean));
-  const usedBlocks = new Set((collections[PAGES_COLLECTION] ?? []).flatMap((p) => (p as PageItem).blocks ?? []));
+  // A block in another block's slot counts as used
+  const usedBlocks = new Set([
+    ...(collections[PAGES_COLLECTION] ?? []).flatMap((p) => (p as PageItem).blocks ?? []),
+    ...(collections[BLOCKS_COLLECTION] ?? []).flatMap((b) => childBlocks(b as BlockItem)),
+  ]);
 
   if (collections[ROUTES_COLLECTION]) {
     for (const page of collections[PAGES_COLLECTION] ?? []) {

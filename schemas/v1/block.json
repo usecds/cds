@@ -24,6 +24,30 @@
       "additionalProperties": true
     },
     "links": { "type": "array", "items": { "type": "string" }, "description": "_menu link item ids" },
+    "slots": {
+      "type": "object",
+      "description": "Named slots, each an ordered list of entries: a block of its own (placed nowhere else) or an item of any collection. The renderer decides what a slot accepts.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": { "block": { "type": "string", "minLength": 1 } },
+              "required": ["block"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": { "collection": { "type": "string" }, "id": { "type": "string" } },
+              "required": ["collection", "id"],
+              "not": { "required": ["block"] },
+              "additionalProperties": true
+            }
+          ]
+        }
+      }
+    },
     "settings": { "type": "object", "description": "Presentation settings for the renderer" }
   },
   "required": ["id", "type"],

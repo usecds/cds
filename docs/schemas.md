@@ -233,6 +233,7 @@ Optional, typed collections: a site can use all, some or none of them, and each 
 
 ```
 _routes ──page──▶ _pages ──blocks[]──▶ _blocks ──items[] / source──▶ any collection
+                                          └──slots{name: []}──▶ _blocks of their own, or items
 ```
 
 ```json
@@ -248,11 +249,20 @@ _routes ──page──▶ _pages ──blocks[]──▶ _blocks ──items[]
 | --- | --- |
 | `_routes` | `translations[locale].path` (starts with `/`, one per language), and either `page` or `redirect` (route id) with `status` 301/302. Static routes: every URL is listed. |
 | `_pages` | `blocks`: block ids in order; `translations[locale].title` / `description` |
-| `_blocks` | `type` (for the renderer), either `items` (ordered `{ collection, id }`) or `source: { collection }` (the full collection, in its order; no sort/limit/filter) or neither (a generator block), `media` / `translations[locale].media`, `links` (`_menu` ids), `settings` (free, for the renderer), localized texts. The `key` doubles as the anchor. |
+| `_blocks` | `type` (for the renderer), either `items` (ordered `{ collection, id }`) or `source: { collection }` (the full collection, in its order; no sort/limit/filter) or neither (a generator block), `media` / `translations[locale].media`, `links` (`_menu` ids), `settings` (free, for the renderer), `slots` (named, ordered lists of `{ block }` or `{ collection, id }`: a section's parts, see below), localized texts. The `key` doubles as the anchor. |
 
-**Checks at publish** (build fails): schema errors, a route with neither or both of `page`/`redirect`, unknown pages, routes, blocks, collections or items, redirect cycles, a route without any path, the same path twice in one language, a block with both `items` and `source`.
+**Checks at publish** (build fails): schema errors, a route with neither or both of `page`/`redirect`, unknown pages, routes, blocks, collections or items, redirect cycles, a route without any path, the same path twice in one language, a block with both `items` and `source`, a slot naming an unknown block or item, a block placed twice (on a page or in a slot), a block inside itself.
 
-**Recommendations:** pages no route shows (`unrouted-page`), blocks no page uses (`unused-block`); paths, titles and block texts count for translation completeness; built-in recommendations for page `title` (1–60 characters) and `description` (50–160).
+**Slots** make a block a composition: a section whose named slots hold its parts, in order.
+
+```json
+{ "id": "b_hero", "type": "hero", "slots": { "media": [{ "block": "b_hero_image" }, { "collection": "videos", "id": "v1" }] } }
+{ "id": "b_hero_image", "type": "image", "media": "…" }
+```
+
+A `{ block }` entry is owned: that block is in this slot and nowhere else (not on a page, not in another slot). A `{ collection, id }` entry is shared, like `items`: the same video may fill slots of many blocks. CDS doesn't know which slots a type has, what they accept or how deep they nest; the renderer does, and a site's mapping can check it at publish. A block in a slot counts as on its page (a menu link may point at it).
+
+**Recommendations:** pages no route shows (`unrouted-page`), blocks no page or slot uses (`unused-block`); paths, titles and block texts count for translation completeness; built-in recommendations for page `title` (1–60 characters) and `description` (50–160).
 
 ## Menus (`_menu`)
 

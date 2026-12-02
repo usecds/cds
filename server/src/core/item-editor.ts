@@ -1,4 +1,4 @@
-import type { CollectionItem, EditResult, EditValue, EditorSession, SourceEditor, SourceFieldRef, SourceMap } from "../types.js";
+import type { CollectionItem, EditResult, EditValue, EditorSession, SourceWriter, SourceFieldRef, SourceMap } from "../types.js";
 import type { ContentField, ContentType } from "./content-types.js";
 
 /**
@@ -32,7 +32,7 @@ export interface ItemList {
 }
 
 export interface ItemEditorConfig {
-  editor: SourceEditor;
+  editor: SourceWriter;
   /** The current content; read again for every operation */
   snapshot: () => Promise<ItemSnapshot>;
   /** Content types beyond the source map's own (map.contentTypes) */

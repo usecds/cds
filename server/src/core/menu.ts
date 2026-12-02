@@ -1,6 +1,6 @@
 import { CollectionItem } from "../types.js";
 import { validateMenuItem } from "../validation.js";
-import { BLOCKS_COLLECTION, BlockItem, PageItem, PAGES_COLLECTION, RouteItem, ROUTES_COLLECTION } from "./site.js";
+import { BLOCKS_COLLECTION, BlockItem, childBlocks, PageItem, PAGES_COLLECTION, RouteItem, ROUTES_COLLECTION } from "./site.js";
 
 // Optional, typed reserved collection of nestable link items
 export const MENU_COLLECTION = "_menu";
@@ -19,6 +19,19 @@ export interface MenuItem extends CollectionItem {
 
 // Protocol-relative //host links are external too
 const EXTERNAL_URL = /^(https?:\/\/|\/\/|mailto:|tel:)/;
+
+/** A page's blocks and the blocks in their slots, at any depth */
+function blocksOnPage(page: PageItem | undefined, blocks: Map<string, BlockItem>): Set<string> {
+  const found = new Set<string>();
+  const queue = [...(page?.blocks ?? [])];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (found.has(id)) continue;
+    found.add(id);
+    queue.push(...childBlocks(blocks.get(id)));
+  }
+  return found;
+}
 
 /**
  * Checks _menu and the links blocks use. Throws on the first problem: schema errors, unknown
@@ -50,7 +63,8 @@ export function validateMenu(collections: Record<string, CollectionItem[]>): voi
       if (!route) throw new Error(`Invalid _menu item (${item.id}): unknown route "${link.route}"`);
       if (link.block) {
         if (!blocks.has(link.block)) throw new Error(`Invalid _menu item (${item.id}): unknown block "${link.block}"`);
-        const onPage = route.page ? pages.get(route.page)?.blocks?.includes(link.block) : false;
+        // On the page, or in a slot of a block that is (validateSite rules out cycles)
+        const onPage = route.page ? blocksOnPage(pages.get(route.page), blocks).has(link.block) : false;
         if (!onPage) {
           throw new Error(`Invalid _menu item (${item.id}): block "${link.block}" isn't on the page of route "${link.route}"`);
         }
