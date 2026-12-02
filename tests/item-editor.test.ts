@@ -7,7 +7,7 @@ import {
   EditValue,
   ItemEditError,
   ItemSnapshot,
-  SourceEditor,
+  SourceWriter,
   SourceFieldRef,
   SourceMap
 } from "../server/src/index.js";
@@ -72,7 +72,7 @@ function cms() {
   };
 
   const rowOf = (collection: string, id: string) => records[collection].find((r) => r.id === id);
-  const editor: SourceEditor = {
+  const editor: SourceWriter = {
     login: async () => ({ accessToken: "t" }),
     read: async (r) => (rowOf(r.collection, r.id)?.[r.field] ?? null) as EditValue,
     async write(edit) {

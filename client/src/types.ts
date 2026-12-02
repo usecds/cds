@@ -134,6 +134,7 @@ export interface ResolvedBlock {
   media: string[]; // the block's media plus translations[locale].media
   links: string[]; // _menu link item ids
   settings: Record<string, unknown>;
+  slots: Record<string, Array<{ block: ResolvedBlock } | { collection: string; item: CollectionItem }>>; // named, in order; {} without
 }
 
 export interface ResolvedPage {

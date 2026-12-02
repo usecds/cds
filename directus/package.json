@@ -1,6 +1,6 @@
 {
   "name": "@usecds/directus",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Directus adapter for CDS: a content source for publishing, and a Directus-compatible read API over a synced CDS release",
   "type": "module",
   "main": "./dist/index.js",
@@ -9,6 +9,7 @@
     ".": "./dist/index.js",
     "./compat": "./dist/compat.js",
     "./source": "./dist/source.js",
+    "./writer": "./dist/writer.js",
     "./editor": "./dist/editor.js",
     "./content-types": "./dist/content-types.js"
   },

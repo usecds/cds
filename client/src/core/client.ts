@@ -597,6 +597,53 @@ export class CDSClient {
   /**
    * A page in one locale with its blocks in order, each with its items resolved.
    */
+  /** A block with its items, media and texts in the locale, and its slots' blocks the same way */
+  private async resolveBlock(blockId: string, locale: string, within: Set<string>): Promise<ResolvedBlock | null> {
+    // A release passed the publish's checks (no block inside itself); this only guards a hand-made one
+    if (within.has(blockId)) return null;
+    const block = await this.getItemById("_blocks", blockId);
+    if (!block) return null;
+    const { media: localizedMedia, ...blockTexts } = block.translations[locale] ?? {};
+
+    let items: { collection: string; item: CollectionItem }[] = [];
+    if (block.source?.collection) {
+      const collection = block.source.collection as string;
+      items = (await this.getCollection(collection)).map((item) => ({ collection, item }));
+    } else {
+      for (const ref of (block.items ?? []) as { collection: string; id: string }[]) {
+        const item = await this.getItemById(ref.collection, ref.id);
+        if (item) items.push({ collection: ref.collection, item });
+      }
+    }
+
+    const slots: ResolvedBlock["slots"] = {};
+    const inner = new Set(within).add(blockId);
+    for (const [name, entries] of Object.entries((block.slots ?? {}) as Record<string, Array<{ block?: string; collection?: string; id?: string }>>)) {
+      slots[name] = [];
+      for (const entry of entries) {
+        if (entry.block) {
+          const child = await this.resolveBlock(entry.block, locale, inner);
+          if (child) slots[name].push({ block: child });
+        } else if (entry.collection && entry.id) {
+          const item = await this.getItemById(entry.collection, entry.id);
+          if (item) slots[name].push({ collection: entry.collection, item });
+        }
+      }
+    }
+
+    return {
+      id: block.id,
+      key: block.key,
+      type: block.type,
+      texts: blockTexts,
+      items,
+      media: [...(block.media ?? []), ...(Array.isArray(localizedMedia) ? localizedMedia : [])],
+      links: (block.links as string[] | undefined) ?? [],
+      settings: (block.settings as Record<string, unknown> | undefined) ?? {},
+      slots
+    };
+  }
+
   async getPage(pageId: string, locale: string): Promise<ResolvedPage | null> {
     const page = await this.getItemById("_pages", pageId);
     if (!page) return null;
@@ -604,31 +651,8 @@ export class CDSClient {
 
     const blocks: ResolvedBlock[] = [];
     for (const blockId of (page.blocks as string[] | undefined) ?? []) {
-      const block = await this.getItemById("_blocks", blockId);
-      if (!block) continue;
-      const { media: localizedMedia, ...blockTexts } = block.translations[locale] ?? {};
-
-      let items: { collection: string; item: CollectionItem }[] = [];
-      if (block.source?.collection) {
-        const collection = block.source.collection as string;
-        items = (await this.getCollection(collection)).map((item) => ({ collection, item }));
-      } else {
-        for (const ref of (block.items ?? []) as { collection: string; id: string }[]) {
-          const item = await this.getItemById(ref.collection, ref.id);
-          if (item) items.push({ collection: ref.collection, item });
-        }
-      }
-
-      blocks.push({
-        id: block.id,
-        key: block.key,
-        type: block.type,
-        texts: blockTexts,
-        items,
-        media: [...(block.media ?? []), ...(Array.isArray(localizedMedia) ? localizedMedia : [])],
-        links: (block.links as string[] | undefined) ?? [],
-        settings: (block.settings as Record<string, unknown> | undefined) ?? {}
-      });
+      const block = await this.resolveBlock(blockId, locale, new Set());
+      if (block) blocks.push(block);
     }
 
     return {

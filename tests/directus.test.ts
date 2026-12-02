@@ -6,7 +6,9 @@ import { Publisher, FilesystemStore } from "../server/src/index.js";
 import { CDSClient, MemoryStorage, FilesystemDownloader } from "../client/src/index.js";
 import { DirectusSource } from "../directus/src/source.js";
 import { createDirectusCompat, DirectusCompatError } from "../directus/src/compat.js";
-import { DirectusEditor, DirectusAuthError } from "../directus/src/editor.js";
+import { DirectusWriter, DirectusAuthError } from "../directus/src/writer.js";
+import { DirectusEditor } from "../directus/src/editor.js";
+import * as directusIndex from "../directus/src/index.js";
 import { runQuery, project, parseFields } from "../directus/src/query.js";
 
 const FILE_ID = "4f4b14fa-a43a-46d0-b7ad-90af5919bebb";
@@ -240,7 +242,13 @@ describe("DirectusSource with a mapping", () => {
   });
 });
 
-describe("DirectusEditor", () => {
+describe("DirectusWriter", () => {
+  it("is still exported under its old name, from the old entry point too", () => {
+    expect(DirectusEditor).toBe(DirectusWriter);
+    expect(directusIndex.DirectusEditor).toBe(DirectusWriter);
+    expect(new DirectusEditor({ url: "http://directus.test" })).toBeInstanceOf(DirectusWriter);
+  });
+
   let row: Record<string, any>;
   let requests: Array<{ method: string; path: string; auth?: string; body?: any }>;
 
@@ -273,7 +281,7 @@ describe("DirectusEditor", () => {
   const ref = { collection: "block_hero", id: "b1", field: "title" };
 
   it("signs in as the editor and writes one field with their session", async () => {
-    const editor = new DirectusEditor({ url: "http://directus.test" });
+    const editor = new DirectusWriter({ url: "http://directus.test" });
     const session = await editor.login({ email: "erin@example.com", password: "secret" });
     expect(session).toMatchObject({ accessToken: "access-1", refreshToken: "refresh-1", user: { id: "u1", name: "Erin Editor" } });
 
@@ -284,7 +292,7 @@ describe("DirectusEditor", () => {
   });
 
   it("refuses an edit based on a value that changed since, and never writes then", async () => {
-    const editor = new DirectusEditor({ url: "http://directus.test" });
+    const editor = new DirectusWriter({ url: "http://directus.test" });
     const session = await editor.login({ email: "erin@example.com", password: "secret" });
     row.title = "Changed meanwhile";
     expect(await editor.write({ ref, value: "Mine", basedOn: "Welcome" }, session)).toEqual({ status: "conflict", current: "Changed meanwhile" });
@@ -292,7 +300,7 @@ describe("DirectusEditor", () => {
   });
 
   it("rejects derived values, bad logins and expired sessions", async () => {
-    const editor = new DirectusEditor({ url: "http://directus.test" });
+    const editor = new DirectusWriter({ url: "http://directus.test" });
     const session = await editor.login({ email: "erin@example.com", password: "secret" });
     expect((await editor.write({ ref: { ...ref, editable: false }, value: "x", basedOn: "Welcome" }, session)).status).toBe("rejected");
     await expect(editor.login({ email: "erin@example.com", password: "wrong" })).rejects.toBeInstanceOf(DirectusAuthError);
@@ -301,7 +309,7 @@ describe("DirectusEditor", () => {
   });
 });
 
-describe("DirectusEditor building blocks", () => {
+describe("DirectusWriter building blocks", () => {
   let calls: Array<{ method: string; path: string; body?: any }>;
   beforeEach(() => {
     calls = [];
@@ -321,7 +329,7 @@ describe("DirectusEditor building blocks", () => {
   const session = { accessToken: "t" };
 
   it("creates, updates and reads records as the editor, system collections at their own endpoints", async () => {
-    const editor = new DirectusEditor({ url: "http://directus.test" });
+    const editor = new DirectusWriter({ url: "http://directus.test" });
     expect(await editor.createItem("pages", { title: "New" }, session)).toBe("42");
     await editor.updateItem("directus_files", "file-1", { title: "Alt text" }, session);
     expect(await editor.readItems("content_blocks", { "filter[page_id][_eq]": "p1" }, session)).toEqual([{ id: "a", sort: 1 }]);
@@ -329,13 +337,13 @@ describe("DirectusEditor building blocks", () => {
   });
 
   it("deletes a record as the editor", async () => {
-    const editor = new DirectusEditor({ url: "http://directus.test" });
+    const editor = new DirectusWriter({ url: "http://directus.test" });
     await editor.delete("features", "f1", session);
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["DELETE /items/features/f1"]);
   });
 
   it("writes yes/no values", async () => {
-    const editor = new DirectusEditor({ url: "http://directus.test" });
+    const editor = new DirectusWriter({ url: "http://directus.test" });
     const result = await editor.write({ ref: { collection: "flags", id: "f1", field: "standalone" }, value: true, basedOn: false }, session);
     expect(result).toEqual({ status: "saved", value: true });
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ standalone: true });
@@ -391,7 +399,7 @@ describe("DirectusSource with a scope", () => {
   });
 });
 
-describe("DirectusEditor upload and create", () => {
+describe("DirectusWriter upload and create", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("uploads a file as multipart, metadata before the file, as the editor", async () => {
@@ -406,7 +414,7 @@ describe("DirectusEditor upload and create", () => {
       };
       return new Response(JSON.stringify({ data: { id: "file-1" } }), { status: 200, headers: { "content-type": "application/json" } });
     });
-    const editor = new DirectusEditor({ url: "http://directus.test/" });
+    const editor = new DirectusWriter({ url: "http://directus.test/" });
     const id = await editor.upload({ content: Buffer.from("png"), filename: "lobby.png", mimeType: "image/png", title: "The lobby" }, { accessToken: "tok" });
     expect(id).toBe("file-1");
     expect(seen?.url).toBe("http://directus.test/files?fields=id");
@@ -418,6 +426,6 @@ describe("DirectusEditor upload and create", () => {
 
   it("create posts a record and returns its id", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ data: { id: "s-9" } }), { status: 200, headers: { "content-type": "application/json" } }));
-    expect(await new DirectusEditor({ url: "http://directus.test" }).create("snippets", { position: "x" }, { accessToken: "tok" })).toBe("s-9");
+    expect(await new DirectusWriter({ url: "http://directus.test" }).create("snippets", { position: "x" }, { accessToken: "tok" })).toBe("s-9");
   });
 });

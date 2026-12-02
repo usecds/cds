@@ -328,7 +328,7 @@ Sketch:
 
 ### P11: Routes, pages and blocks
 
-**Status: implemented in G7** (schemas, publish checks, recommendations, `getRoutes`, `getAlternates`, `resolveRoute`, `getPage`). Block `links` are validated with menus in G8.
+**Status: implemented in G7** (schemas, publish checks, recommendations, `getRoutes`, `getAlternates`, `resolveRoute`, `getPage`). Block `links` are validated with menus in G8. Blocks have named `slots` (2026-12): a section's own blocks and shared items, checked at publish and resolved by `getPage`.
 
 **Problem:** CDS carries content but not site structure. Which URLs exist, which page each one shows, and what a page is made of all live in generator code today. In the demo, 7 section headings, the language switcher, the output file names and two links are hard-coded in `build-demo.ts`.
 

@@ -3,7 +3,7 @@
 The Directus source adapter. It puts CDS, as a data contract, between a Directus instance and a frontend:
 
 - **Publishing (`DirectusSource`)**: reads Directus with GET requests only. A site **mapping** turns the records into the CDS contract (`_routes`, `_pages`, `_blocks`, `_menu`, plus the site's own collections). The frontend then reads CDS and never sees a Directus record, field name or relation, so either side can be replaced.
-- **Editing (`DirectusEditor`, optional)**: the adapter's write side for an editable preview (goal P13). An edit addressed in CDS terms goes to the Directus field it comes from, with the editor's own session. Nothing is written into CDS.
+- **Editing (`DirectusWriter`, optional)**: the adapter's write side for an editable preview (goal P13). An edit addressed in CDS terms goes to the Directus field it comes from, with the editor's own session. Nothing is written into CDS.
 - **Migration aid (`createDirectusCompat`)**: a Directus-compatible read API over a synced release. It lets an existing Directus frontend switch transport first and move to the contract later.
 
 ```
@@ -11,7 +11,7 @@ Directus ──GET──▶ DirectusSource ──mapping──▶ Publisher ─�
    ▲                                  └─ source map (field → Directus field), next to the report
    │                                                        │
    │ PATCH (editor's session)                                ▼
-DirectusEditor ◀── preview: /edit {address, value} ◀── frontend ◀── CDSClient (+ EditOverlay in a preview)
+DirectusWriter ◀── preview: /edit {address, value} ◀── frontend ◀── CDSClient (+ EditOverlay in a preview)
 ```
 
 Proven on a real site: hotelplatform.io, rewritten to read CDS natively, renders the same 41 pages as before and has an editable preview (see the [case study](#case-study-hotelplatformio)).
@@ -115,14 +115,14 @@ export default function map(records, ctx) {
 
 `mapContentTypes` puts texts into `translations[locale]` with their source fields (editable in a preview; `richText` as HTML), values onto the item (with source fields too, for a preview's field popover), files into media, references as ids, and one-to-many children into their own collection, referenced by id in their `sort` order. Every declared type becomes a collection, empty when Directus has no records (or the collection doesn't exist yet). Items are published with their status, drafts included when the token can read them: a site renders the published ones, and a preview can edit drafts and publish them again (the item editor's remove unpublishes). A one-to-many list's own source ref names the parent record with `via` (its children's field pointing back), which is where the [item editor](server.md#items-createitemeditor) adds children. A mapping module may export `collections`, `optional`, `targets` and `contentTypes`; the CLI merges them into the config and the publish, and writes `contentTypes` into the source map (`DirectusSourceConfig.contentTypes`), so a preview knows what a new item has.
 
-## Editing: `DirectusEditor`
+## Editing: `DirectusWriter`
 
-The optional write side ([`SourceEditor`](server.md#editing-sourceeditor-optional)):
+The optional write side ([`SourceWriter`](server.md#editing-sourcewriter-optional)):
 
 ```ts
-import { DirectusEditor } from "@usecds/directus/editor";
+import { DirectusWriter } from "@usecds/directus/writer";
 
-const editor = new DirectusEditor({ url: "https://cms.example.com" });
+const editor = new DirectusWriter({ url: "https://cms.example.com" });
 const session = await editor.login({ email, password });              // the editor's own account
 const result = await editor.write({ ref, value: "New title", basedOn: "Old title" }, session);
 // { status: "saved", value } | { status: "conflict", current } | { status: "rejected", message }
@@ -132,10 +132,10 @@ const result = await editor.write({ ref, value: "New title", basedOn: "Old title
 - **Conflicts**: before writing, the editor reads the field. If it no longer equals `basedOn` (what the editor saw), nothing is written and the current value comes back. Empty and `null` compare equal.
 - Values are text or scalars: a yes/no field is written as a boolean.
 - An expired session throws `DirectusAuthError`; `refresh(session)` renews it with the refresh token. `editable: false` refs are rejected.
-- Building blocks for structure edits: `createItem(collection, data, session)` (nested relations as Directus accepts them), `updateItem` and `readItems`, all as the editor; `directus_*` collections go to their own endpoints (`directus_files` → `/files`). A site's [`StructureEditor`](server.md#editing-sourceeditor-optional) is built on them.
-- `create(collection, data, session)` and `upload({ content, filename, mimeType, title?, description? }, session)` are the optional `SourceEditor` methods the [publish SDK](server.md#publish-sdk-createpublishsdk) uses: `upload` posts the original to `/files` (multipart, metadata first) and returns its id, the value of a file field. Sizes are rendered at release, never on upload.
-- `delete(collection, id, session)` (`DELETE /items/<collection>/<id>`) is the optional `SourceEditor` delete the [item editor](server.md#items-createitemeditor) uses for items whose content type has no status.
-- `@usecds/directus/editor` has no runtime dependencies and re-exports the edit types, so a frontend server can use it without `@usecds/server`.
+- Building blocks for structure edits: `createItem(collection, data, session)` (nested relations as Directus accepts them), `updateItem` and `readItems`, all as the editor; `directus_*` collections go to their own endpoints (`directus_files` → `/files`). A site's [`StructureEditor`](server.md#editing-sourcewriter-optional) is built on them.
+- `create(collection, data, session)` and `upload({ content, filename, mimeType, title?, description? }, session)` are the optional `SourceWriter` methods the [publish SDK](server.md#publish-sdk-createpublishsdk) uses: `upload` posts the original to `/files` (multipart, metadata first) and returns its id, the value of a file field. Sizes are rendered at release, never on upload.
+- `delete(collection, id, session)` (`DELETE /items/<collection>/<id>`) is the optional `SourceWriter` delete the [item editor](server.md#items-createitemeditor) uses for items whose content type has no status.
+- `@usecds/directus/writer` has no runtime dependencies and re-exports the edit types, so a frontend server can use it without `@usecds/server`.
 
 How a preview puts it together (from the case study): the page marks each editable text with its CDS address; the preview server resolves the address through the source map, takes the value the page showed as `basedOn`, calls `write`, and on success lays the new value over the release with an [`EditOverlay`](client.md#preview-edits-editoverlay) until the next release has it.
 
@@ -175,7 +175,7 @@ The Nuxt 4 site (`hotelplatform-io`, template `hotelplatform`) was rewritten in 
 - `app/lib/cdsEditor.ts` (loaded only on a preview): a draggable floating button opens a side panel (built once, so nothing typed is lost when it closes) with sign-in, an edit-mode switch and the structure tools; on the page, click a marked text to edit it in place (plain, or rich text with bold, italic, link; the toolbar goes below elements near a sticky header), or, for values shown with text around them, yes/no fields and attributes from content (`alt`, `aria-label`), in a field popover. Alt+click uses links and menus as usual. Conflicts and expired sessions are reported.
 - Structure tools (`cds/structure.ts`, the site's `StructureEditor`): reorder the page's blocks, add a block (type, after which block), add a page (linked to the site's project), add a route (a canonical menu entry: paths come from the menus here), add a menu entry (a page or a URL). They are written as the editor, then the preview publishes a new release with the production read token and reloads. New records are published: the publish only reads published content, so drafts can't show in the preview. Blocks the release doesn't show (drafts) keep their place when reordering.
 - Also editable: navigation and submenu labels, and the integration diagram's card texts (headline in place; the `in —`/`out —` rows and the 2-way/standalone badge in the popover).
-- Server: `/api/_cds/login|logout|session|edit`; the editor's Directus session is sealed in an httpOnly cookie; `/api/_cds/edit` resolves the address through the source map, uses the value the page showed as `basedOn`, writes with `DirectusEditor`, and lays the saved value over the release (shown to everyone on the preview at once); a newer release replaces it.
+- Server: `/api/_cds/login|logout|session|edit`; the editor's Directus session is sealed in an httpOnly cookie; `/api/_cds/edit` resolves the address through the source map, uses the value the page showed as `basedOn`, writes with `DirectusWriter`, and lays the saved value over the release (shown to everyone on the preview at once); a newer release replaces it.
 - Verified end to end against the sandbox, in dev and in a production build, by API and in a browser: 30 marked texts on the home page for the editor, none for visitors; plain and rich edits land in the right Directus fields (e.g. `block_hero.title` for a hero's title, `block_tailwind_hero.content` for rich text) and show immediately; a value changed in Directus meanwhile comes back as a conflict; unauthenticated edits get 401; after the next publish the overlay gives way to the release.
 
 Things to know:

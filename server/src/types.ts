@@ -156,7 +156,7 @@ export interface EditorSession {
  * The optional write side of a source adapter. Edits go to the source system, never into a release:
  * the next publish includes them. Adapters without it simply offer no editing.
  */
-export interface SourceEditor {
+export interface SourceWriter {
   login(credentials: { email: string; password: string }): Promise<EditorSession>;
   refresh?(session: EditorSession): Promise<EditorSession>;
   logout?(session: EditorSession): Promise<void>;
@@ -169,6 +169,9 @@ export interface SourceEditor {
   /** Deletes a record of a source collection (for items whose content type has no status to unpublish with) */
   delete?(collection: string, id: string, session: EditorSession): Promise<void>;
 }
+
+/** @deprecated The adapter's write side is a SourceWriter; the alias goes in the next breaking release */
+export type SourceEditor = SourceWriter;
 
 // A file to add to the source system (an image for a file field); rendering happens at release
 export interface SourceUpload {
@@ -188,10 +191,19 @@ export interface StructureEditor {
   /** Block types that can be added, e.g. ["hero", "text"] */
   blockTypes(): string[];
   createPage(input: { title: string; slug: string; status?: string }, session: EditorSession): Promise<{ page: string }>;
-  /** Adds a block after another (null: at the top, undefined: at the end) */
-  addBlock(input: { page: string; type: string; after?: string | null; texts?: Record<string, string> }, session: EditorSession): Promise<{ block: string }>;
-  /** Puts the page's published blocks in this order; content the release doesn't show keeps its place */
-  reorderBlocks(input: { page: string; blocks: string[] }, session: EditorSession): Promise<void>;
+  /**
+   * Adds a block after another (null: at the top, undefined: at the end): to the page, or with
+   * `parent` and `slot` to that slot of a block on the page (`after` is then a block in the slot)
+   */
+  addBlock(
+    input: { page: string; type: string; after?: string | null; texts?: Record<string, string>; parent?: string; slot?: string },
+    session: EditorSession
+  ): Promise<{ block: string }>;
+  /**
+   * Puts the page's published blocks in this order, or with `parent` and `slot` that slot's blocks;
+   * content the release doesn't show keeps its place
+   */
+  reorderBlocks(input: { page: string; blocks: string[]; parent?: string; slot?: string }, session: EditorSession): Promise<void>;
   /** A menu entry linking a page (canonical: the page's route) or a URL, under a menu or another entry */
   addMenuEntry(
     input: { parent: string; label: string; page?: string; url?: string; canonical?: boolean },
